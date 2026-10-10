@@ -8,16 +8,54 @@ function toSlug(t) {
 function esc(s) {
   return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
-function verdictLabel(r) {
-  if (r === null) return "Unscored";
-  if (r >= 5)   return "Masterpiece";
-  if (r >= 4.5) return "Essential";
-  if (r >= 4)   return "Excellent";
-  if (r >= 3.5) return "Good";
-  if (r >= 3)   return "Decent";
-  if (r >= 2)   return "Mixed";
-  if (r >= 1)   return "Poor";
-  return "Avoid";
+function getProp(props, ...names) {
+  const normalize = s => s.toLowerCase().replace(/\s+/g, "");
+  const targets = names.map(normalize);
+  for (const key of Object.keys(props)) {
+    if (targets.includes(normalize(key))) return props[key];
+  }
+  return null;
+}
+function cleanText(s) {
+  return String(s || "").replace(/<[^>]*>/g, "")
+    .replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ").trim();
+}
+
+// Steam app id from a manual store URL, or by searching Steam by title
+async function findSteamAppId(title, manualUrl) {
+  const m = manualUrl && manualUrl.match(/store\.steampowered\.com\/app\/(\d+)/);
+  if (m) return m[1];
+  if (manualUrl) return null; // non-Steam store link — don't guess
+  try {
+    const r = await fetch(
+      `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(title)}&l=english&cc=US`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (!r.ok) return null;
+    const items = (await r.json())?.items || [];
+    const q = title.toLowerCase();
+    const match = items.find(i => i.name.toLowerCase() === q)
+               || items.find(i => i.name.toLowerCase().startsWith(q));
+    return match ? String(match.id) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSteamDescription(appId) {
+  try {
+    const r = await fetch(
+      `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english&filters=basic`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (!r.ok) return "";
+    const entry = (await r.json())?.[appId];
+    return entry?.success ? cleanText(entry.data?.short_description) : "";
+  } catch {
+    return "";
+  }
 }
 
 module.exports = async (req, res) => {
@@ -58,19 +96,22 @@ module.exports = async (req, res) => {
     // ── Extract OG fields only ────────────────────────────────
     const p       = found.properties;
     const title   = p.title?.title?.[0]?.plain_text || "Untitled";
-    const rating  = p.Rating?.number ?? null;
-    const notes   = p["Review Notes"]?.rich_text?.[0]?.plain_text || "";
     const hasCover = !!(found.cover?.external?.url || found.cover?.file?.url);
+
+    // Description: Steam short_description, else a Notion description field
+    const manualUrl  = getProp(p, "store url", "store link", "steam")?.url || null;
+    const appId      = await findSteamAppId(title, manualUrl);
+    const steamDesc  = appId ? await fetchSteamDescription(appId) : "";
+    const notionDesc = cleanText(
+      (getProp(p, "description")?.rich_text || []).map(t => t.plain_text).join("")
+    );
+    const fullDesc   = steamDesc || notionDesc;
 
     const host      = req.headers.host || "theboneszone2.vercel.app";
     const baseUrl   = `https://${host}`;
     const pageUrl   = `${baseUrl}/games/${slug}`;
     const imageUrl  = `${baseUrl}/api/cover-image?slug=${encodeURIComponent(slug)}`;
-    const scoreStr  = rating !== null ? `${rating}/5 — ${verdictLabel(rating)}` : "Unscored";
-    const notesSnip = notes ? notes.slice(0, 130).trimEnd() + (notes.length > 130 ? "…" : "") : "";
-    const ogDesc    = notesSnip
-      ? `${scoreStr}. ${notesSnip}`
-      : `${scoreStr}. A game review by Lord Scotty on The Bones Zone.`;
+    const ogDesc    = fullDesc.length > 200 ? fullDesc.slice(0, 200).trimEnd() + "…" : fullDesc;
 
     // ── Build OG tag block to inject ─────────────────────────
     const ogTags = `
@@ -78,13 +119,13 @@ module.exports = async (req, res) => {
   <meta property="og:type"        content="article">
   <meta property="og:site_name"   content="The Bones Zone">
   <meta property="og:title"       content="${esc(title)} — The Bones Zone">
-  <meta property="og:description" content="${esc(ogDesc)}">
+  ${ogDesc ? `<meta property="og:description" content="${esc(ogDesc)}">` : ""}
   <meta property="og:url"         content="${esc(pageUrl)}">
   ${hasCover ? `<meta property="og:image" content="${esc(imageUrl)}">` : ""}
   <!-- Twitter / X -->
   <meta name="twitter:card"        content="summary_large_image">
   <meta name="twitter:title"       content="${esc(title)} — The Bones Zone">
-  <meta name="twitter:description" content="${esc(ogDesc)}">
+  ${ogDesc ? `<meta name="twitter:description" content="${esc(ogDesc)}">` : ""}
   ${hasCover ? `<meta name="twitter:image" content="${esc(imageUrl)}">` : ""}
   <link rel="canonical" href="${esc(pageUrl)}">`;
 

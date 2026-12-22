@@ -87,7 +87,7 @@
 
           <div class="review-body" id="review-body">
             <div id="review-notes-wrap" style="margin-bottom:1.5rem">
-              <p id="review-notes"></p>
+              <p id="review-notes" style="white-space:pre-line"></p>
             </div>
             <div id="review-sections"></div>
           </div>
@@ -211,7 +211,8 @@ function buildReviewSections(sections) {
   if (!filled.length) return;
 
   filled.forEach(({ label, text }) => {
-    const paras = text.split(/\n\n+/).filter(p => p.trim());
+    // Every line break in Notion starts a new paragraph
+    const paras = text.split(/\r?\n+/).filter(p => p.trim());
     const preview = makePreview(paras[0]);
     const bodyHtml = paras.map(p => `<p>${p}</p>`).join("");
 

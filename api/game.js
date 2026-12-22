@@ -109,7 +109,7 @@ module.exports = async (req, res) => {
     const consoles  = p.Console?.multi_select?.map(c => c.name) || [];
     const released  = p["Release Date"]?.date?.start || null;
     const completed = p["Date Completed"]?.date?.start || null;
-    const notes     = p["Review Notes"]?.rich_text?.[0]?.plain_text || "";
+    const notes     = getRichText(p, "Review Notes");
     const mechanics = p.Mechanics?.number ?? null;
     const story     = p.Story?.number ?? null;
     const art       = p.Art?.number ?? null;

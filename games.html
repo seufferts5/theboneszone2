@@ -92,8 +92,8 @@
         <div class="games-filters">
           <button class="games-filter-btn active" data-sort="rating-desc">Score ↓</button>
           <button class="games-filter-btn" data-sort="rating-asc">Score ↑</button>
-          <button class="games-filter-btn" data-sort="release-desc">Newest</button>
-          <button class="games-filter-btn" data-sort="release-asc">Oldest</button>
+          <button class="games-filter-btn" data-sort="completed-desc">Newest</button>
+          <button class="games-filter-btn" data-sort="completed-asc">Oldest</button>
           <button class="games-filter-btn" data-sort="alpha">A–Z</button>
         </div>
       </div>
@@ -213,7 +213,7 @@ function buildCard(game) {
         <h2 class="card-title">${game.title}</h2>
         <p class="card-excerpt">${game.dev} — ${game.consoles.slice(0,2).join(" / ") || "PC"}</p>
         <div class="card-footer">
-          <span class="card-date mono">${formatDate(game.released)}</span>
+          <span class="card-date mono">${formatDate(game.completed)}</span>
           <span class="card-arrow">→</span>
         </div>
       </div>

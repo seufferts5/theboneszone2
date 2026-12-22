@@ -19,6 +19,7 @@ module.exports = async (req, res) => {
     "release-asc":  [{ property: "Release Date", direction: "ascending"  }],
     "alpha":          [{ property: "title",          direction: "ascending"  }],
     "completed-desc": [{ property: "Date Completed", direction: "descending" }],
+    "completed-asc":  [{ property: "Date Completed", direction: "ascending"  }],
   };
 
   try {

@@ -1,12 +1,16 @@
 # Downloaded cover images — stored locally only, not committed
 assets/images/covers/
 
-# Vercel build cache
-.vercel/cache/
+# Vercel local project link and build cache
+.vercel/
 
 # Environment secrets
 .env
+.env.local
+.env*.local
 
 # OS
 .DS_Store
 Thumbs.db
+.vercel
+.env*

@@ -5,6 +5,7 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "build": "node scripts/download-covers.js"
+    "build": "node scripts/download-covers.js",
+    "dev": "node scripts/dev-server.js"
   }
 }

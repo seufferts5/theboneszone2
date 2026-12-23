@@ -68,7 +68,7 @@ module.exports = async (req, res) => {
 
     while (hasMore && !found) {
       const reqBody = {
-        filter: { property: "Status", select: { equals: "Complete" } },
+        filter: { or: [{ property: "Status", select: { equals: "Complete" } }, { property: "Status", select: { equals: "Currently Playing" } }] },
         page_size: 100
       };
       if (cursor) reqBody.start_cursor = cursor;
@@ -109,6 +109,7 @@ module.exports = async (req, res) => {
     const consoles  = p.Console?.multi_select?.map(c => c.name) || [];
     const released  = p["Release Date"]?.date?.start || null;
     const completed = p["Date Completed"]?.date?.start || null;
+    const status    = p.Status?.select?.name || "";
     const notes     = getRichText(p, "Review Notes");
     const mechanics = p.Mechanics?.number ?? null;
     const story     = p.Story?.number ?? null;
@@ -131,7 +132,7 @@ module.exports = async (req, res) => {
     res.setHeader("Cache-Control", "s-maxage=300");
     return res.status(200).json({
       title, rating, dev, genres, consoles, released, completed,
-      notes, mechanics, story, art, music, sfx, coverUrl, slug: toSlug(title),
+      status, notes, mechanics, story, art, music, sfx, coverUrl, slug: toSlug(title),
       gameplayText, graphicsText, storyText, soundText, screenshots, storeUrl
     });
 

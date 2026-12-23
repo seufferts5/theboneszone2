@@ -65,27 +65,29 @@
 
 <main>
 
-  <!-- LATEST REVIEWS -->
   <section class="section">
-    <div class="container">
-      <div class="section-label">Latest transmissions</div>
+    <div class="container home-layout" id="home-layout">
 
-      <div class="loading-state" id="home-loading">
-        <span class="loading-dot"></span>
-        <span class="loading-dot"></span>
-        <span class="loading-dot"></span>
-        <span>Querying Notion database</span>
+      <!-- CURRENTLY IN ROTATION -->
+      <div class="rotation-section" id="rotation-section">
+        <div class="section-label">Currently in rotation</div>
+        <div class="rotation-grid" id="rotation-grid"></div>
       </div>
-      <div class="error-state" id="home-error" style="display:none"></div>
-      <div class="latest-list" id="latest-list" style="display:none"></div>
-    </div>
-  </section>
 
-  <!-- CURRENTLY IN ROTATION -->
-  <section class="section rotation-section" id="rotation-section">
-    <div class="container">
-      <div class="section-label">Currently in rotation</div>
-      <div class="rotation-strip" id="rotation-strip"></div>
+      <!-- LATEST REVIEWS -->
+      <aside class="latest-sidebar">
+        <div class="section-label">Latest transmissions</div>
+
+        <div class="loading-state" id="home-loading">
+          <span class="loading-dot"></span>
+          <span class="loading-dot"></span>
+          <span class="loading-dot"></span>
+          <span>Querying Notion database</span>
+        </div>
+        <div class="error-state" id="home-error" style="display:none"></div>
+        <div class="latest-list" id="latest-list" style="display:none"></div>
+      </aside>
+
     </div>
   </section>
 
@@ -121,10 +123,12 @@ function buildRow(item) {
   return `
     <a href="${href}" class="latest-row" data-type="${item.type}">
       <span style="background:${typeBg};color:${typeColor};border:1px solid ${typeBorder};padding:0.1rem 0.45rem;font-family:var(--mono);font-size:0.55rem;letter-spacing:0.1em;text-transform:uppercase;flex-shrink:0">${isGame ? "Game" : "Film"}</span>
-      <span class="latest-row-title">${item.title}</span>
-      <span class="latest-row-meta">
-        <span class="latest-row-score">${scoreStr}</span>
-        <span>${formatDate(item.date)}</span>
+      <span class="latest-row-body">
+        <span class="latest-row-title">${item.title}</span>
+        <span class="latest-row-meta">
+          <span class="latest-row-score">${scoreStr}</span>
+          <span>${formatDate(item.date)}</span>
+        </span>
       </span>
       <span class="latest-row-arrow">→</span>
     </a>`;
@@ -193,10 +197,11 @@ async function loadRotation() {
     const games = (data.games || []).filter(g => g.coverUrl);
     if (!games.length) return;
 
-    const strip   = document.getElementById("rotation-strip");
+    const grid    = document.getElementById("rotation-grid");
     const section = document.getElementById("rotation-section");
-    strip.innerHTML = games.map(buildRotationItem).join("");
+    grid.innerHTML = games.map(buildRotationItem).join("");
     section.classList.add("visible");
+    document.getElementById("home-layout").classList.add("has-rotation");
   } catch { /* fail silently — section stays hidden */ }
 }
 

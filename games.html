@@ -89,12 +89,24 @@
           <span class="games-search-icon">⌕</span>
           <input type="text" id="games-search" class="games-search" placeholder="Search by title…" autocomplete="off">
         </div>
+        <div class="genre-filter" id="genre-filter">
+          <button type="button" class="genre-toggle" id="genre-toggle" aria-expanded="false" aria-controls="genre-panel">
+            <span id="genre-toggle-label">All genres</span>
+            <span class="genre-toggle-caret">▾</span>
+          </button>
+          <div class="genre-panel" id="genre-panel" hidden>
+            <div class="genre-panel-head">
+              <span>// Match all selected</span>
+              <button type="button" class="genre-clear" id="genre-clear">Clear</button>
+            </div>
+            <div class="genre-options" id="genre-options"></div>
+          </div>
+        </div>
         <div class="games-filters">
           <button class="games-filter-btn active" data-sort="rating-desc">Score ↓</button>
           <button class="games-filter-btn" data-sort="rating-asc">Score ↑</button>
           <button class="games-filter-btn" data-sort="completed-desc">Newest</button>
           <button class="games-filter-btn" data-sort="completed-asc">Oldest</button>
-          <button class="games-filter-btn" data-sort="alpha">A–Z</button>
         </div>
       </div>
 
@@ -125,7 +137,7 @@
 
       <!-- Empty state -->
       <div class="empty-state" id="empty" style="display:none">
-        <p>No completed games found in Notion.</p>
+        <p id="empty-text">No completed games found in Notion.</p>
       </div>
 
     </div>
@@ -182,8 +194,102 @@ function initCoverParallax() {
 
 const cache = { games: [], nextCursor: null, hasMore: true, synced: null };
 let fetching  = false;
+let generation = 0; // bumped on sort/genre change so stale responses are dropped
 let activeSort   = "rating-desc";
 let activeSearch = "";
+let activeGenres = [];
+
+function queryParams() {
+  const params = new URLSearchParams({ sort: activeSort });
+  if (activeGenres.length) params.set("genre", activeGenres.join(","));
+  if (cache.nextCursor) params.set("cursor", cache.nextCursor);
+  return params;
+}
+
+function updateEmptyText() {
+  document.getElementById("empty-text").textContent = activeGenres.length
+    ? `No completed games tagged ${activeGenres.join(" + ")}.`
+    : "No completed games found in Notion.";
+}
+
+// Reset cache and re-fetch from Notion with current sort + genre
+function resetAndFetch() {
+  generation++;
+  fetching = false;
+  cache.games = [];
+  cache.nextCursor = null;
+  cache.hasMore = true;
+
+  const grid = document.getElementById("review-grid");
+  grid.innerHTML = "";
+  grid.style.display = "none";
+  document.getElementById("empty").style.display = "none";
+  document.getElementById("loading").style.display = "flex";
+  updateEmptyText();
+
+  fetchBatch();
+}
+
+async function loadGenres() {
+  try {
+    const res = await fetch("/api/games?genres=1");
+    if (!res.ok) return;
+    const { genres = [] } = await res.json();
+    document.getElementById("genre-options").innerHTML = genres.map(g => {
+      const val = g.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      return `
+        <label class="genre-option">
+          <input type="checkbox" value="${val}">
+          <span class="genre-check"></span>
+          <span class="genre-name">${val}</span>
+        </label>`;
+    }).join("");
+  } catch { /* fail silently — panel stays empty */ }
+}
+
+function updateGenreToggle() {
+  const label  = document.getElementById("genre-toggle-label");
+  const toggle = document.getElementById("genre-toggle");
+  label.textContent = activeGenres.length === 0 ? "All genres"
+    : activeGenres.length === 1 ? activeGenres[0]
+    : `Genres · ${activeGenres.length}`;
+  toggle.classList.toggle("active", activeGenres.length > 0);
+}
+
+function initGenreFilter() {
+  const wrap    = document.getElementById("genre-filter");
+  const toggle  = document.getElementById("genre-toggle");
+  const panel   = document.getElementById("genre-panel");
+  const options = document.getElementById("genre-options");
+  let debounce;
+
+  const setOpen = open => {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  toggle.addEventListener("click", () => setOpen(panel.hidden));
+  document.addEventListener("click", e => { if (!wrap.contains(e.target)) setOpen(false); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && !panel.hidden) { setOpen(false); toggle.focus(); }
+  });
+
+  // Debounced so ticking several boxes in a row triggers one fetch
+  const apply = () => {
+    activeGenres = [...options.querySelectorAll("input:checked")].map(i => i.value);
+    updateGenreToggle();
+    clearTimeout(debounce);
+    debounce = setTimeout(resetAndFetch, 350);
+  };
+  options.addEventListener("change", apply);
+
+  document.getElementById("genre-clear").addEventListener("click", () => {
+    if (!activeGenres.length) return;
+    options.querySelectorAll("input:checked").forEach(i => { i.checked = false; });
+    apply();
+  });
+
+  loadGenres();
+}
 
 function getReviewHref(slug) { return `/games/${encodeURIComponent(slug)}`; }
 function formatDate(iso) {
@@ -288,15 +394,14 @@ function updateSyncInfo() {
 }
 
 async function fetchAll() {
+  const gen = generation;
   while (cache.hasMore && !fetching) {
     fetching = true;
     try {
-      const params = new URLSearchParams({ sort: activeSort });
-      if (cache.nextCursor) params.set("cursor", cache.nextCursor);
-      const res  = await fetch(`/api/games?${params}`);
+      const res  = await fetch(`/api/games?${queryParams()}`);
       if (!res.ok) break;
       const data = await res.json();
-      if (data.error) break;
+      if (data.error || gen !== generation) break;
       cache.games.push(...(data.games || []));
       cache.nextCursor = data.next_cursor || null;
       cache.hasMore    = data.has_more || false;
@@ -308,6 +413,7 @@ async function fetchAll() {
 async function fetchBatch() {
   if (fetching || !cache.hasMore) return;
   fetching = true;
+  const gen = generation;
 
   const indicator = document.getElementById("load-more-indicator");
   const loadingEl = document.getElementById("loading");
@@ -316,12 +422,10 @@ async function fetchBatch() {
   if (indicator) indicator.style.display = "flex";
 
   try {
-    const params = new URLSearchParams({ sort: activeSort });
-    if (cache.nextCursor) params.set("cursor", cache.nextCursor);
-    const url = `/api/games?${params}`;
-    const res  = await fetch(url);
+    const res  = await fetch(`/api/games?${queryParams()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (gen !== generation) return; // sort/genre changed mid-request
     if (data.error) throw new Error(data.error);
 
     const newGames = data.games || [];
@@ -343,8 +447,10 @@ async function fetchBatch() {
     errorEl.textContent     = err.message;
     document.getElementById("sync-info").textContent = "// Notion sync failed";
   } finally {
-    fetching = false;
-    if (indicator) indicator.style.display = "none";
+    if (gen === generation) {
+      fetching = false;
+      if (indicator) indicator.style.display = "none";
+    }
   }
 }
 
@@ -371,20 +477,12 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".games-filter-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       activeSort = btn.dataset.sort;
-
-      // Reset cache for fresh fetch with new sort
-      cache.games = [];
-      cache.nextCursor = null;
-      cache.hasMore = true;
-
-      const grid = document.getElementById("review-grid");
-      grid.innerHTML = "";
-      grid.style.display = "none";
-      document.getElementById("loading").style.display = "flex";
-
-      fetchBatch();
+      resetAndFetch();
     });
   });
+
+  // Genre checkboxes — re-fetch from Notion filtered by genre tags
+  initGenreFilter();
 
   // Initial fetch (covers are built from this result)
   fetchBatch();

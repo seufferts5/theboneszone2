@@ -40,6 +40,9 @@
   </div>
 </nav>
 
+<!-- Colour wash sampled from the cover image -->
+<div class="review-glow" id="review-glow" aria-hidden="true"></div>
+
 <main>
   <div class="container" style="padding-top:2rem">
 
@@ -80,7 +83,7 @@
             &nbsp;//&nbsp;
             <span id="byline-platform"></span>
             &nbsp;//&nbsp;
-            Completed <span id="byline-completed"></span>
+            <span id="byline-completed-label">Completed</span> <span id="byline-completed"></span>
           </p>
 
           <hr class="rule" style="margin-bottom:2rem">
@@ -93,12 +96,9 @@
           </div>
 
           <!-- SCREENSHOTS -->
-          <div class="screenshots-section">
-            <button class="screenshots-toggle" onclick="toggleScreenshots(this)" aria-expanded="false">
-              <span class="mono" style="font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;color:var(--text-dim)">// Personal Screenshots</span>
-              <span class="screenshots-chevron">▸</span>
-            </button>
-            <div class="screenshots-body" hidden>
+          <div class="screenshots-section" id="screenshots-section" hidden>
+            <div class="screenshots-heading mono">// Personal Screenshots</div>
+            <div class="screenshots-body">
               <div class="screenshots-grid">
                 <p class="screenshots-empty mono">// No screenshots added yet</p>
               </div>
@@ -237,6 +237,97 @@ function buildReviewSections(sections) {
   });
 }
 
+// ── Cover colour wash ─────────────────────────────────────────
+// Averages the cover's left / centre / right thirds (weighted toward saturated
+// pixels) and paints them as a faint gradient behind the top of the page.
+// Colours are remembered per game so repeat visits paint instantly.
+const glowKey = slug => `tbz-glow:${slug}`;
+
+function paintGlow(colors) {
+  const glow = document.getElementById("review-glow");
+  glow.style.background = `linear-gradient(90deg, ${colors.join(", ")})`;
+  glow.classList.add("visible");
+}
+
+function paintCachedGlow(slug) {
+  try {
+    const colors = JSON.parse(localStorage.getItem(glowKey(slug)));
+    if (Array.isArray(colors) && colors.length) paintGlow(colors);
+  } catch { /* storage unavailable — wait for the cover */ }
+}
+
+function glowFrom(source, slug) {
+  try {
+    const colors = sampleColors(source);
+    paintGlow(colors);
+    try { localStorage.setItem(glowKey(slug), JSON.stringify(colors)); } catch {}
+  } catch { /* tainted canvas etc. — no glow */ }
+}
+
+// Fallback for covers hosted somewhere that blocks canvas reads: same-origin proxy
+async function glowFromProxy(slug) {
+  try {
+    const res = await fetch(`/api/cover-image?slug=${encodeURIComponent(slug)}`);
+    if (res.ok) glowFrom(await createImageBitmap(await res.blob()), slug);
+  } catch {}
+}
+
+// Load the cover with CORS so its pixels can be read straight from the page's own <img>
+function loadCover(img, url, slug) {
+  img.crossOrigin = "anonymous";
+  img.onload = () => glowFrom(img, slug);
+  img.onerror = () => {
+    // Host doesn't allow CORS — show the image normally and sample via the proxy
+    img.onerror = img.onload = null;
+    img.removeAttribute("crossorigin");
+    img.src = url;
+    glowFromProxy(slug);
+  };
+  img.src = url;
+}
+
+function sampleColors(source) {
+  const W = 48, H = 27;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0, W, H);
+  const px = ctx.getImageData(0, 0, W, H).data;
+
+  return [0, 1, 2].map(z => {
+    let r = 0, g = 0, b = 0, wSum = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = Math.floor(z * W / 3); x < Math.floor((z + 1) * W / 3); x++) {
+        const i = (y * W + x) * 4;
+        const R = px[i], G = px[i + 1], B = px[i + 2];
+        const max = Math.max(R, G, B), min = Math.min(R, G, B);
+        // favour colourful, mid-bright pixels over black bars and white HUD text
+        const w = 0.05 + (max - min) / 255 * (max > 24 && min < 235 ? 1 : 0.1);
+        r += R * w; g += G * w; b += B * w; wSum += w;
+      }
+    }
+    return vivid(r / wSum, g / wSum, b / wSum);
+  });
+}
+
+// Nudge an averaged colour so it reads as a colour on the dark background
+function vivid(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0, l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    h = max === r ? (g - b) / d + (g < b ? 6 : 0)
+      : max === g ? (b - r) / d + 2
+      : (r - g) / d + 4;
+    h *= 60;
+  }
+  s = Math.min(1, s * 1.4);
+  l = Math.min(0.6, Math.max(0.42, l));
+  return `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
+}
+
 async function loadGame() {
   const params = new URLSearchParams(window.location.search);
   const slug   = params.get("slug");
@@ -247,6 +338,8 @@ async function loadGame() {
     document.getElementById("error").textContent = "No game specified";
     return;
   }
+
+  paintCachedGlow(slug);
 
   try {
     const res  = await fetch(`/api/game?slug=${encodeURIComponent(slug)}`);
@@ -261,10 +354,10 @@ async function loadGame() {
     // Cover image
     if (game.coverUrl) {
       const img = document.getElementById("cover-img");
-      img.src = game.coverUrl;
       img.alt = game.title;
       img.style.display = "";
       document.getElementById("cover-placeholder").style.display = "none";
+      loadCover(img, game.coverUrl, slug);
     }
 
     // Store link on cover click
@@ -283,7 +376,12 @@ async function loadGame() {
     document.getElementById("headline").textContent  = game.title;
     document.getElementById("byline-dev").textContent = `${game.dev}`;
     document.getElementById("byline-platform").textContent = game.consoles.slice(0,2).join(" / ") || "PC";
-    document.getElementById("byline-completed").textContent = fmtDate(game.completed);
+    const inProgress = game.status === "Currently Playing";
+    if (inProgress) {
+      document.getElementById("byline-completed-label").textContent = "Currently playing";
+    } else {
+      document.getElementById("byline-completed").textContent = fmtDate(game.completed);
+    }
 
     // Review notes
     if (game.notes && game.notes.trim()) {
@@ -304,13 +402,14 @@ async function loadGame() {
       statRow("Sound",     game.sfx || game.music);
 
     // Verdict
-    document.getElementById("verdict").textContent = verdict(game.rating);
+    document.getElementById("verdict").textContent =
+      inProgress && game.rating === null ? "In progress" : verdict(game.rating);
 
     // Info table
     document.getElementById("info-table").innerHTML =
       infoRow("Developer", game.dev) +
       infoRow("Released",  fmtDateShort(game.released)) +
-      infoRow("Completed", fmtDateShort(game.completed)) +
+      infoRow("Completed", inProgress ? "In progress" : fmtDateShort(game.completed)) +
       infoRow("Platform",  game.consoles.join(", ") || "PC") +
       infoRow("Genre",     game.genres.slice(0,3).join(", "));
 
@@ -322,7 +421,7 @@ async function loadGame() {
       { label: "Sound and Music",            text: game.soundText },
     ]);
 
-    // Screenshots
+    // Screenshots — section stays hidden when there are none
     if (game.screenshots && game.screenshots.length > 0) {
       const grid = document.querySelector(".screenshots-grid");
       grid.innerHTML = game.screenshots.map((url, i) => `
@@ -330,6 +429,7 @@ async function loadGame() {
           <img src="${url}" alt="Screenshot ${i + 1}" loading="lazy">
         </figure>
       `).join("");
+      document.getElementById("screenshots-section").hidden = false;
     }
 
     // Show content

@@ -11,20 +11,42 @@ module.exports = async (req, res) => {
   const cursor = req.query?.cursor || undefined;
   const sort   = req.query?.sort || "rating-desc";
   const limit  = req.query?.limit ? parseInt(req.query.limit) : null;
+  // ?genre=Horror,FPS — games must have every listed tag (Notion tags can't contain commas)
+  const genres = (req.query?.genre || "").split(",").map(g => g.trim()).filter(Boolean);
+
+  // ?genres=1 — return the genre tag options defined on the database
+  if (req.query?.genres) {
+    try {
+      const dbRes = await fetch(`https://api.notion.com/v1/databases/${DATABASE_ID}`, {
+        headers: { "Authorization": "Bearer " + token, "Notion-Version": "2022-06-28" }
+      });
+      if (!dbRes.ok) return res.status(dbRes.status).json({ error: `Notion API ${dbRes.status}` });
+      const db = await dbRes.json();
+      const genres = (db.properties?.genre?.multi_select?.options || [])
+        .map(o => o.name)
+        .sort((a, b) => a.localeCompare(b));
+      res.setHeader("Cache-Control", "s-maxage=3600, stale-while-revalidate=86400");
+      return res.status(200).json({ genres });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
 
   const sortMap = {
     "rating-desc":  [{ property: "Rating",       direction: "descending" }],
     "rating-asc":   [{ property: "Rating",       direction: "ascending"  }],
     "release-desc": [{ property: "Release Date", direction: "descending" }],
     "release-asc":  [{ property: "Release Date", direction: "ascending"  }],
-    "alpha":          [{ property: "title",          direction: "ascending"  }],
     "completed-desc": [{ property: "Date Completed", direction: "descending" }],
     "completed-asc":  [{ property: "Date Completed", direction: "ascending"  }],
   };
 
   try {
+    const statusFilter = { property: "Status", select: { equals: "Complete" } };
     const reqBody = {
-      filter: { property: "Status", select: { equals: "Complete" } },
+      filter: genres.length
+        ? { and: [statusFilter, ...genres.map(g => ({ property: "genre", multi_select: { contains: g } }))] }
+        : statusFilter,
       sorts: sortMap[sort] || sortMap["rating-desc"],
       page_size: limit || PAGE_SIZE
     };

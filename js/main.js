@@ -67,17 +67,70 @@ function initCardStagger() {
   });
 }
 
-// ── SCREENSHOTS TOGGLE ───────────────────────────────────────
-function toggleScreenshots(btn) {
-  const body = btn.nextElementSibling;
-  const expanded = btn.getAttribute('aria-expanded') === 'true';
-  btn.setAttribute('aria-expanded', !expanded);
-  if (expanded) {
-    body.hidden = true;
-  } else {
-    body.hidden = false;
+// ── SCREENSHOT LIGHTBOX ──────────────────────────────────────
+// Click any .screenshot-item img to view it full size; arrows/← → step through its grid
+(function () {
+  let box, imgEl, countEl, images = [], index = 0;
+
+  function build() {
+    box = document.createElement('div');
+    box.className = 'lightbox';
+    box.hidden = true;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.innerHTML = `
+      <button class="lightbox-close" aria-label="Close">✕</button>
+      <button class="lightbox-nav lightbox-prev" aria-label="Previous">‹</button>
+      <img class="lightbox-img" alt="">
+      <button class="lightbox-nav lightbox-next" aria-label="Next">›</button>
+      <span class="lightbox-count mono"></span>`;
+    document.body.appendChild(box);
+    imgEl   = box.querySelector('.lightbox-img');
+    countEl = box.querySelector('.lightbox-count');
+    box.querySelector('.lightbox-close').addEventListener('click', close);
+    box.querySelector('.lightbox-prev').addEventListener('click', () => step(-1));
+    box.querySelector('.lightbox-next').addEventListener('click', () => step(1));
+    box.addEventListener('click', e => { if (e.target === box) close(); });
   }
-}
+
+  function show() {
+    imgEl.src = images[index].src;
+    imgEl.alt = images[index].alt;
+    const multi = images.length > 1;
+    box.classList.toggle('single', !multi);
+    countEl.textContent = multi ? `${index + 1} / ${images.length}` : '';
+  }
+
+  function step(dir) {
+    index = (index + dir + images.length) % images.length;
+    show();
+  }
+
+  function open(img) {
+    if (!box) build();
+    images = [...img.closest('.screenshots-grid').querySelectorAll('.screenshot-item img')];
+    index  = images.indexOf(img);
+    show();
+    box.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function close() {
+    box.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  document.addEventListener('click', e => {
+    const img = e.target.closest('.screenshot-item img');
+    if (img && img.closest('.screenshots-grid')) open(img);
+  });
+  document.addEventListener('keydown', e => {
+    if (!box || box.hidden) return;
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft'  && images.length > 1) step(-1);
+    else if (e.key === 'ArrowRight' && images.length > 1) step(1);
+  });
+})();
 
 // ── SERVICE WORKER (image cache) ─────────────────────────────
 if ('serviceWorker' in navigator) {

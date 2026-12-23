@@ -70,7 +70,7 @@ module.exports = async (req, res) => {
     let found = null, hasMore = true, cursor;
     while (hasMore && !found) {
       const body = {
-        filter: { property: "Status", select: { equals: "Complete" } },
+        filter: { or: [{ property: "Status", select: { equals: "Complete" } }, { property: "Status", select: { equals: "Currently Playing" } }] },
         page_size: 100,
       };
       if (cursor) body.start_cursor = cursor;

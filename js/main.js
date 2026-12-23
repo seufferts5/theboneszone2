@@ -67,6 +67,46 @@ function initCardStagger() {
   });
 }
 
+// ── SCREENSHOT CAROUSEL ──────────────────────────────────────
+// One row of screenshots; ‹ › page through the rest. Arrows only show
+// when there is more to see in that direction. Call again after filling.
+function initScreenshotCarousels() {
+  document.querySelectorAll('.screenshots-carousel').forEach(carousel => {
+    const track = carousel.querySelector('.screenshots-grid');
+    if (!carousel.dataset.ready) {
+      carousel.dataset.ready = '1';
+      const update = () => {
+        const max = track.scrollWidth - track.clientWidth;
+        carousel.classList.toggle('can-prev', track.scrollLeft > 4);
+        carousel.classList.toggle('can-next', track.scrollLeft < max - 4);
+      };
+      carousel._update = update;
+      carousel.querySelector('.carousel-prev').addEventListener('click', () =>
+        track.scrollBy({ left: -track.clientWidth, behavior: 'smooth' }));
+      carousel.querySelector('.carousel-next').addEventListener('click', () =>
+        track.scrollBy({ left: track.clientWidth, behavior: 'smooth' }));
+      track.addEventListener('scroll', update, { passive: true });
+      // Re-measure when the row becomes visible or changes size — it's filled
+      // while the page is still hidden, when every width reads as 0
+      if ('ResizeObserver' in window) new ResizeObserver(update).observe(track);
+      else window.addEventListener('resize', update);
+    }
+    carousel._update();
+  });
+}
+document.addEventListener('DOMContentLoaded', initScreenshotCarousels);
+
+// Scroll a carousel row so the given screenshot is in view
+function revealScreenshot(img) {
+  const item  = img.closest('.screenshot-item');
+  const track = item && item.parentElement;
+  if (!track || track.scrollWidth <= track.clientWidth) return;
+  const left = item.offsetLeft - track.offsetLeft;
+  if (left < track.scrollLeft || left + item.offsetWidth > track.scrollLeft + track.clientWidth + 1) {
+    track.scrollTo({ left, behavior: 'auto' });
+  }
+}
+
 // ── SCREENSHOT LIGHTBOX ──────────────────────────────────────
 // Click any .screenshot-item img to view it full size; arrows/← → step through its grid
 (function () {
@@ -94,7 +134,7 @@ function initCardStagger() {
   }
 
   function show() {
-    imgEl.src = images[index].src;
+    imgEl.src = images[index].dataset.full || images[index].src;
     imgEl.alt = images[index].alt;
     const multi = images.length > 1;
     box.classList.toggle('single', !multi);
@@ -118,6 +158,7 @@ function initCardStagger() {
   function close() {
     box.hidden = true;
     document.body.style.overflow = '';
+    revealScreenshot(images[index]); // leave the row on the last one viewed
   }
 
   document.addEventListener('click', e => {

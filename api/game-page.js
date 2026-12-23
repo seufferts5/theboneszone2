@@ -44,17 +44,28 @@ async function findSteamAppId(title, manualUrl) {
   }
 }
 
-async function fetchSteamDescription(appId) {
+const MAX_STEAM_SCREENSHOTS = 9;
+
+// Short description + store screenshots in one appdetails call
+async function fetchSteamDetails(appId) {
+  const empty = { description: "", screenshots: [] };
   try {
     const r = await fetch(
-      `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english&filters=basic`,
+      `https://store.steampowered.com/api/appdetails?appids=${appId}&l=english&filters=basic,screenshots`,
       { signal: AbortSignal.timeout(2500) }
     );
-    if (!r.ok) return "";
+    if (!r.ok) return empty;
     const entry = (await r.json())?.[appId];
-    return entry?.success ? cleanText(entry.data?.short_description) : "";
+    if (!entry?.success) return empty;
+    return {
+      description: cleanText(entry.data?.short_description),
+      screenshots: (entry.data?.screenshots || [])
+        .slice(0, MAX_STEAM_SCREENSHOTS)
+        .map(s => ({ thumb: s.path_thumbnail, full: s.path_full }))
+        .filter(s => s.thumb && s.full),
+    };
   } catch {
-    return "";
+    return empty;
   }
 }
 
@@ -101,11 +112,16 @@ module.exports = async (req, res) => {
     // Description: Steam short_description, else a Notion description field
     const manualUrl  = getProp(p, "store url", "store link", "steam")?.url || null;
     const appId      = await findSteamAppId(title, manualUrl);
-    const steamDesc  = appId ? await fetchSteamDescription(appId) : "";
+    const steam      = appId ? await fetchSteamDetails(appId) : { description: "", screenshots: [] };
     const notionDesc = cleanText(
       (getProp(p, "description")?.rich_text || []).map(t => t.plain_text).join("")
     );
-    const fullDesc   = steamDesc || notionDesc;
+    const fullDesc   = steam.description || notionDesc;
+    // Escape "<" so the data can't close the inline <script>
+    const gameExtraJson = JSON.stringify({
+      description: fullDesc || null,
+      steamScreenshots: steam.screenshots,
+    }).replace(/</g, "\\u003c");
 
     const host      = req.headers.host || "theboneszone2.vercel.app";
     const baseUrl   = `https://${host}`;
@@ -159,7 +175,7 @@ module.exports = async (req, res) => {
     // Inject the slug so loadGame() can read it from the URL path
     html = html.replace(
       "document.addEventListener(\"DOMContentLoaded\", loadGame);",
-      `// Slug injected server-side for path-based URLs\nwindow.GAME_SLUG = ${JSON.stringify(slug)};\ndocument.addEventListener("DOMContentLoaded", loadGame);`
+      `// Slug + Steam/Notion extras injected server-side for path-based URLs\nwindow.GAME_SLUG = ${JSON.stringify(slug)};\nwindow.GAME_EXTRA = ${gameExtraJson};\ndocument.addEventListener("DOMContentLoaded", loadGame);`
     );
 
     // Patch loadGame to use window.GAME_SLUG if no ?slug= param

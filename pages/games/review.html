@@ -40,9 +40,6 @@
   </div>
 </nav>
 
-<!-- Colour wash sampled from the cover image -->
-<div class="review-glow" id="review-glow" aria-hidden="true"></div>
-
 <main>
   <div class="container" style="padding-top:2rem">
 
@@ -65,9 +62,13 @@
       <div class="review-layout">
 
         <article class="review-main animate-in">
-          <div class="review-cover" id="cover-wrap">
-            <img id="cover-img" src="" alt="" style="display:none">
-            <div id="cover-placeholder" class="card-thumb-placeholder" style="height:100%;display:flex;align-items:center;justify-content:center">[ no image ]</div>
+          <div class="review-cover-frame">
+            <!-- Colour halo sampled from the cover image -->
+            <div class="review-glow" id="review-glow" aria-hidden="true"></div>
+            <div class="review-cover" id="cover-wrap">
+              <img id="cover-img" src="" alt="" style="display:none">
+              <div id="cover-placeholder" class="card-thumb-placeholder" style="height:100%;display:flex;align-items:center;justify-content:center">[ no image ]</div>
+            </div>
           </div>
 
           <div class="card-meta" style="margin-bottom:.5rem">
@@ -86,6 +87,11 @@
             <span id="byline-completed-label">Completed</span> <span id="byline-completed"></span>
           </p>
 
+          <!-- Game description (Steam / Notion) — injected server-side in window.GAME_EXTRA -->
+          <div class="game-about" id="game-about" hidden>
+            <p class="game-about-text" id="game-about-text"></p>
+          </div>
+
           <hr class="rule" style="margin-bottom:2rem">
 
           <div class="review-body" id="review-body">
@@ -97,10 +103,14 @@
 
           <!-- SCREENSHOTS -->
           <div class="screenshots-section" id="screenshots-section" hidden>
-            <div class="screenshots-heading mono">// Personal Screenshots</div>
+            <div class="screenshots-heading mono">// Screenshots</div>
             <div class="screenshots-body">
-              <div class="screenshots-grid">
-                <p class="screenshots-empty mono">// No screenshots added yet</p>
+              <div class="screenshots-carousel">
+                <button type="button" class="carousel-nav carousel-prev" aria-label="Previous screenshots">‹</button>
+                <div class="screenshots-grid">
+                  <p class="screenshots-empty mono">// No screenshots added yet</p>
+                </div>
+                <button type="button" class="carousel-nav carousel-next" aria-label="More screenshots">›</button>
               </div>
             </div>
           </div>
@@ -383,6 +393,13 @@ async function loadGame() {
       document.getElementById("byline-completed").textContent = fmtDate(game.completed);
     }
 
+    // Game description — only present on the server-rendered /games/:slug route
+    const extra = window.GAME_EXTRA || {};
+    if (extra.description) {
+      document.getElementById("game-about-text").textContent = extra.description;
+      document.getElementById("game-about").hidden = false;
+    }
+
     // Review notes
     if (game.notes && game.notes.trim()) {
       document.getElementById("review-notes").textContent = game.notes;
@@ -421,15 +438,21 @@ async function loadGame() {
       { label: "Sound and Music",            text: game.soundText },
     ]);
 
-    // Screenshots — section stays hidden when there are none
-    if (game.screenshots && game.screenshots.length > 0) {
+    // Screenshots — personal ones from Notion first, then Steam store shots.
+    // Section stays hidden when there are none.
+    const shots = [
+      ...(game.screenshots || []).map(url => ({ thumb: url, full: url })),
+      ...(extra.steamScreenshots || []),
+    ];
+    if (shots.length > 0) {
       const grid = document.querySelector(".screenshots-grid");
-      grid.innerHTML = game.screenshots.map((url, i) => `
+      grid.innerHTML = shots.map((s, i) => `
         <figure class="screenshot-item">
-          <img src="${url}" alt="Screenshot ${i + 1}" loading="lazy">
+          <img src="${s.thumb}" data-full="${s.full}" alt="Screenshot ${i + 1}" loading="lazy">
         </figure>
       `).join("");
       document.getElementById("screenshots-section").hidden = false;
+      initScreenshotCarousels();
     }
 
     // Show content
